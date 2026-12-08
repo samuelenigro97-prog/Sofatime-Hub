@@ -5,8 +5,6 @@
 // chiamata di rete reale.
 const assert = require('assert');
 
-process.env.SIMKL_CLIENT_ID = process.env.SIMKL_CLIENT_ID || 'test-id';
-process.env.SIMKL_CLIENT_SECRET = process.env.SIMKL_CLIENT_SECRET || 'test-secret';
 process.env.TMDB_KEY = process.env.TMDB_KEY || 'test-tmdb-key';
 
 const realFetch = global.fetch;

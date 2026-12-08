@@ -11,9 +11,7 @@ Cosa non funziona?
 ## Modalità
 - [ ] Backup file locale
 - [ ] Backup da URL/Gist
-- [ ] Live Sync Simkl
-- [ ] Live Sync Trakt
-- [ ] Scrobbler
+- [ ] Sync Nuvio (backup completo / GET /api/backup)
 
 ## Passi per riprodurre
 1. 

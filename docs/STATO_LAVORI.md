@@ -5,6 +5,12 @@
 > senza dover ricostruire il contesto. Aggiornare questo file quando cambia qualcosa
 > di rilevante.
 
+> **Aggiornamento 8 dicembre 2026 (v0.12.0):** backup completo nel Gist
+> (`sofa_time_full.json`) + `GET /api/backup` per la sync Nuvio v2; scrobbler
+> Stremio e sincronizzazione Simkl rimossi (non più usati). Le env var
+> `STREMIO_EMAIL`, `STREMIO_PASSWORD`, `SIMKL_CLIENT_ID`, `SIMKL_CLIENT_SECRET`,
+> `SIMKL_ACCESS_TOKEN` non servono più.
+
 ## Situazione in una riga
 
 **Render è tornato attivo** (la sospensione di agosto è rientrata il 1° settembre),

@@ -4,10 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { loadSofaTimeBackup } = require('./sofatimeParser');
-const { startScrobblerLoop } = require('./scrobbler');
 
-const SIMKL_CLIENT_ID     = process.env.SIMKL_CLIENT_ID     || '';
-const SIMKL_CLIENT_SECRET = process.env.SIMKL_CLIENT_SECRET || '';
 const SOFATIME_BACKUP_PATH = process.env.SOFATIME_BACKUP_PATH || path.join(__dirname, 'sofatime_backup.json');
 const SOFATIME_BACKUP_URL  = process.env.SOFATIME_BACKUP_URL  || '';
 
@@ -15,23 +12,17 @@ const SOFATIME_BACKUP_URL  = process.env.SOFATIME_BACKUP_URL  || '';
 // Solo da variabili d'ambiente: mai chiavi hardcoded nel codice.
 const TMDB_KEY       = process.env.TMDB_KEY       || '';
 const RPDB_KEY       = process.env.RPDB_KEY       || '';
-// Credenziali personali dell'account Stremio per lo scrobbler: SOLO da env var, mai nel codice.
-const STREMIO_EMAIL    = process.env.STREMIO_EMAIL    || '';
-const STREMIO_PASSWORD = process.env.STREMIO_PASSWORD || '';
 const UPLOAD_TOKEN     = process.env.UPLOAD_TOKEN     || '';
 
 const PORT       = parseInt(process.env.PORT || '7780');
 const RENDER_URL = 'https://sofa-time-hub.onrender.com';
 const ADDON_URL  = (process.env.ADDON_URL || (process.env.RENDER ? RENDER_URL : 'http://localhost:' + PORT)).replace(/\/$/, '');
-const TOKEN_FILE = path.join(__dirname, 'simkl_token.json');
 const CACHE_FILE = path.join(__dirname, 'cache_data.json');
 const TOKEN_ENC_KEY   = process.env.TOKEN_ENC_KEY   || '';
-const STREMIO_AUTHKEY = process.env.STREMIO_AUTHKEY || '';
 // Ping periodico per evitare il cold-start su Render: spento di default per non
 // consumare inutilmente le ore gratuite del piano. Vedi startKeepAlive() sotto.
 const KEEP_ALIVE = process.env.KEEP_ALIVE === 'true';
 
-const SIMKL_API      = 'https://api.simkl.com';
 const CACHE_TTL      = 60 * 1000;          // 1 min
 const META_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 ore
 const META_CACHE_VER = 2;
@@ -42,7 +33,6 @@ const BACKUP_REFRESH_MIN = parseInt(process.env.BACKUP_REFRESH_MIN || '30');
 const MOVIE_GENRES  = ['Azione','Avventura','Animazione','Commedia','Crime','Documentario','Dramma','Fantasy','Horror','Mistero','Romantico','Fantascienza','Thriller','Guerra','Western'];
 const SERIES_GENRES = ['Azione & Avventura','Animazione','Commedia','Crime','Documentario','Dramma','Fantascienza & Fantasy','Horror','Mistero','Reality','Thriller','Western'];
 
-let accessToken = process.env.SIMKL_ACCESS_TOKEN || null;
 
 const ENC_PREFIX = 'enc:v1:';
 function encKeyBytes() { return crypto.createHash('sha256').update(TOKEN_ENC_KEY).digest(); }
@@ -69,63 +59,8 @@ function writeFileAtomicSync(file, data, opts) {
   fs.writeFileSync(tmp, data, opts);
   fs.renameSync(tmp, file);
 }
-function saveToken(tok) {
-  accessToken = tok.access_token || accessToken;
-  try {
-    writeFileAtomicSync(TOKEN_FILE, serializeToken(tok), { mode: 0o600 });
-    try { fs.chmodSync(TOKEN_FILE, 0o600); } catch (e) { /* ignore chmod error on platforms without POSIX permissions */ }
-  } catch (e) { console.warn('[token] salvataggio fallito:', e.message); }
-}
-function loadToken() {
-  if (accessToken) { console.log('[auth] token da env'); return true; }
-  try {
-    if (fs.existsSync(TOKEN_FILE)) {
-      const d = deserializeToken(fs.readFileSync(TOKEN_FILE, 'utf8'));
-      if (d && d.access_token) { accessToken = d.access_token; console.log('[auth] token da file'); return true; }
-    }
-  } catch (e) { console.warn('[auth] errore lettura token file:', e.message); }
-  return false;
-}
 
-async function authenticatePinFlow() {
-  if (!SIMKL_CLIENT_ID) return false;
-  const r = await fetch(SIMKL_API + '/oauth/pin?client_id=' + SIMKL_CLIENT_ID);
-  const j = await r.json();
-  console.log('\n════════════════════════════════════════');
-  console.log(' Autorizza Sofa Time HUB (Simkl Sync):');
-  console.log(' 1) Vai su: ' + (j.verification_url || 'https://simkl.com/pin'));
-  console.log(' 2) Inserisci il codice: ' + j.user_code);
-  console.log('════════════════════════════════════════\n');
-  const userCode = j.user_code;
-  const interval = (j.interval || 5) * 1000;
-  const deadline = Date.now() + (j.expires_in || 900) * 1000;
-  while (Date.now() < deadline) {
-    await new Promise(res => setTimeout(res, interval));
-    try {
-      const pj = await (await fetch(SIMKL_API + '/oauth/pin/' + userCode + '?client_id=' + SIMKL_CLIENT_ID)).json();
-      if (pj.result === 'OK' && pj.access_token) { saveToken({ access_token: pj.access_token }); console.log('[auth] ✅ autorizzato'); return true; }
-    } catch (e) { /* continue polling on transient network error */ }
-  }
-  throw new Error('Autorizzazione Simkl scaduta.');
-}
 
-function simklHeaders() {
-  const h = { 'Content-Type': 'application/json', 'simkl-api-key': SIMKL_CLIENT_ID };
-  if (accessToken) h['Authorization'] = 'Bearer ' + accessToken;
-  return h;
-}
-async function simklGet(pathUrl) {
-  if (!SIMKL_CLIENT_ID) return null;
-  const res = await fetch(SIMKL_API + pathUrl, { headers: simklHeaders() });
-  if (res.status === 204) return null;
-  if (!res.ok) throw new Error('Simkl GET ' + pathUrl + ' → ' + res.status);
-  return res.json();
-}
-async function simklPost(pathUrl, body) {
-  if (!SIMKL_CLIENT_ID) return { ok: false, status: 400, json: { message: 'SIMKL_CLIENT_ID non impostato' } };
-  const res = await fetch(SIMKL_API + pathUrl, { method: 'POST', headers: simklHeaders(), body: JSON.stringify(body) });
-  return { ok: res.ok, status: res.status, json: await res.json().catch(() => ({})) };
-}
 
 function idsFromStremioId(stremioId) {
   if (stremioId.startsWith('tt'))    return { imdb: stremioId };
@@ -153,7 +88,7 @@ function isWatchlistFile(fileName) {
   return true;
 }
 
-// Watchlist "plan to watch" da cache backup (se disponibile) o Sofa Time backup URL/file o Simkl API
+// Watchlist "plan to watch" da cache backup (se disponibile) o Sofa Time backup URL/file
 async function getPlanToWatch(simklType) {
   // 0. Usa la cache in memoria del backup (aggiornata dal poller automatico)
   if (cachedBackupData) {
@@ -176,21 +111,7 @@ async function getPlanToWatch(simklType) {
     }
   }
 
-  // 2. Fallback: API Simkl sync (se configurata)
-  if (SIMKL_CLIENT_ID) {
-    const data = await simklGet('/sync/all-items/' + simklType + '/plantowatch?extended=full');
-    if (!data) return [];
-    return (data[simklType] || []).map(entry => {
-      const o = entry.movie || entry.show || {};
-      return { ids: o.ids || {}, title: o.title, year: o.year };
-    }).filter(x => stremioIdFromSimkl(x.ids));
-  }
   return [];
-}
-
-async function markWatched(stremioId, simklType) {
-  const key = simklType === 'movies' ? 'movies' : 'shows';
-  return simklPost('/sync/history', { [key]: [{ ids: idsFromStremioId(stremioId), watched_at: new Date().toISOString() }] });
 }
 
 const backupStatus = {
@@ -203,6 +124,9 @@ const backupStatus = {
 };
 let cachedBackupData = null; // cache in memoria del backup corrente
 let backupFetchInFlight = false;
+let cachedFullBackup = null; // backup COMPLETO in memoria (tutti i file dello zip, visti inclusi)
+const FULL_BACKUP_FILE = 'sofa_time_full.json';
+function fullBackupPath() { return path.join(path.dirname(SOFATIME_BACKUP_PATH), FULL_BACKUP_FILE); }
 
 async function fetchAndCacheBackup(force = false) {
   const url = SOFATIME_BACKUP_URL;
@@ -568,7 +492,7 @@ async function getCatalogCached(catalogId, simklType, genre) {
 
   if (!stale) return entry.metas;
 
-  // Stale-while-revalidate (come Trakt Hub)
+  // Stale-while-revalidate: servi la cache vecchia e aggiorna in background
   if (entry) {
     entry.ts = Date.now();
     (async () => {
@@ -603,9 +527,9 @@ function startKeepAlive() {
 
 const manifest = {
   id: 'it.samuele.sofatime.hub',
-  version: '0.11.0',
+  version: '0.12.0',
   name: 'Sofa Time HUB',
-  description: 'Sofa Time Hub - Addon Stremio/Nuvio per la tua watchlist Sofa Time (Backup + Live Sync + Scrobbling)',
+  description: 'Sofa Time Hub - Cataloghi per la tua watchlist Sofa Time (Backup + sync Nuvio)',
   resources: ['catalog'],
   types: ['movie', 'series'],
   catalogs: [
@@ -623,22 +547,6 @@ const manifest = {
 
 async function main() {
   loadCacheFromDisk();
-  if (SIMKL_CLIENT_ID && !loadToken()) {
-    if (process.env.RENDER) throw new Error('Token mancante: imposta SIMKL_ACCESS_TOKEN nelle env var di Render.');
-    await authenticatePinFlow();
-  }
-
-  // Scrobbler automatico (attivo solo se le credenziali Stremio sono nelle env var)
-  if (!STREMIO_EMAIL || !STREMIO_PASSWORD) {
-    console.warn('[scrobbler] ⚠️  STREMIO_EMAIL / STREMIO_PASSWORD non impostate: scrobbling disattivato.');
-  }
-  startScrobblerLoop(STREMIO_EMAIL, STREMIO_PASSWORD, async (watchedItem) => {
-    console.log('[scrobbler] 🎬 Visto su Stremio:', watchedItem.name || watchedItem._id);
-    if (SIMKL_CLIENT_ID) {
-      await markWatched(watchedItem._id, watchedItem.type === 'movie' ? 'movies' : 'shows');
-    }
-  });
-
   startKeepAlive();
   startBackupPoller(); // Auto-ricarica il backup dal Gist/URL ogni BACKUP_REFRESH_MIN minuti
 
@@ -667,8 +575,6 @@ async function main() {
     version: manifest.version,
     cataloghi: manifest.catalogs.map(c => c.id),
     backupConfigurato: !!(SOFATIME_BACKUP_URL || fs.existsSync(SOFATIME_BACKUP_PATH)),
-    simklSyncConfigurato: !!SIMKL_CLIENT_ID && !!accessToken,
-    scrobblerAttivo: true,
     keepAlive: KEEP_ALIVE && !!process.env.RENDER,
     cataloghiInCache: Object.keys(cache).map(k => k + ':' + (cache[k]?.metas?.length || 0) + ' item')
   }));
@@ -743,12 +649,26 @@ b.addEventListener('click', () => {
         if (zipStart > 0) zipBuffer = zipBuffer.slice(zipStart);
       }
 
+      let fullBackup = null; // backup completo (tutti i file dello zip) per la sync Nuvio v2
       // Se è un buffer zip (inizia con magic number PK)
       if (Buffer.isBuffer(zipBuffer) && zipBuffer.length > 4 && zipBuffer[0] === 0x50 && zipBuffer[1] === 0x4b) {
         const AdmZip = require('adm-zip');
         const zip = new AdmZip(zipBuffer);
         const zipEntries = zip.getEntries();
         console.log('[upload] File ZIP ricevuto, voci:', zipEntries.map(e => e.entryName));
+        // Backup COMPLETO: tutti i file .json dello zip (watchlist, visti,
+        // abbandonati, liste personalizzate), come oggetto {nomeFile: contenuto}.
+        // La watchlist per i cataloghi continua a passare da isWatchlistFile qui sotto.
+        fullBackup = {};
+        zipEntries.forEach(entry => {
+          if (!entry.isDirectory && !entry.entryName.includes('__MACOSX') && entry.entryName.toLowerCase().endsWith('.json')) {
+            try {
+              const raw = entry.getData().toString('utf8');
+              const arr = JSON.parse(raw);
+              if (Array.isArray(arr)) fullBackup[path.basename(entry.entryName)] = arr;
+            } catch (_) { /* voce non JSON valida: ignorata nel backup completo */ }
+          }
+        });
         zipEntries.forEach(entry => {
           if (!entry.isDirectory && isWatchlistFile(entry.name) && !entry.entryName.includes('__MACOSX')) {
             const entryText = entry.getData().toString('utf8');
@@ -782,6 +702,15 @@ b.addEventListener('click', () => {
       
       // Salva su disco per persistenza
       try { fs.writeFileSync(SOFATIME_BACKUP_PATH, text, 'utf8'); } catch (e) { console.warn('[upload] Errore salvataggio disco:', e.message); }
+
+      // Backup COMPLETO (tutti i file dello zip, visti inclusi) per la sync
+      // Nuvio v2: memoria + disco + secondo file Gist (sofa_time_full.json).
+      // La watchlist resta l'unica cosa usata dai cataloghi (isWatchlistFile invariato).
+      const hasFullBackup = fullBackup && Object.keys(fullBackup).length > 0;
+      if (hasFullBackup) {
+        cachedFullBackup = fullBackup;
+        try { fs.writeFileSync(fullBackupPath(), JSON.stringify(fullBackup), 'utf8'); } catch (e) { console.warn('[upload] Errore salvataggio backup completo su disco:', e.message); }
+      }
       
       // Aggiorna la cache in memoria e invalida i cataloghi
       cachedBackupData = parsed;
@@ -795,16 +724,18 @@ b.addEventListener('click', () => {
       const gistId = process.env.GITHUB_GIST_ID;
       const gistToken = process.env.GITHUB_GIST_TOKEN;
       if (gistId && gistToken) {
+        const gistFiles = { 'sofatime_backup.json': { content: text } };
+        if (hasFullBackup) gistFiles[FULL_BACKUP_FILE] = { content: JSON.stringify(fullBackup) };
         const ghRes = await fetch('https://api.github.com/gists/' + gistId, {
           method: 'PATCH',
           headers: { 'Authorization': 'Bearer ' + gistToken, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ files: { 'sofatime_backup.json': { content: text } } })
+          body: JSON.stringify({ files: gistFiles })
         });
         if (!ghRes.ok) console.warn('[upload] Errore caricamento Gist:', await ghRes.text());
         else console.log('[upload] Gist aggiornato con successo');
       }
 
-      res.json({ ok: true, film: parsed.movies.length, serie: parsed.shows.length });
+      res.json({ ok: true, film: parsed.movies.length, serie: parsed.shows.length, backupCompleto: hasFullBackup ? Object.keys(fullBackup).length : 0 });
     } catch (e) {
       console.error('[upload] errore:', e.message);
       res.status(500).json({ error: e.message });
@@ -819,6 +750,23 @@ b.addEventListener('click', () => {
     Object.keys(metaCache).forEach(k => delete metaCache[k]);
     console.log('[cache] svuotata manualmente');
     res.json({ ok: true, message: 'Cache svuotata' });
+  });
+
+  // Backup COMPLETO (tutti i file) per la sync Nuvio sul Mac (v2).
+  // Protetto da UPLOAD_TOKEN (se impostato) o CLEAR_CACHE_TOKEN.
+  // Se nessuno dei due e impostato, resta aperto come gli altri endpoint senza token.
+  app.get('/api/backup', (req, res) => {
+    const token = req.query.token || '';
+    const tokenOk = (!UPLOAD_TOKEN && !CLEAR_CACHE_TOKEN) || (UPLOAD_TOKEN && token === UPLOAD_TOKEN) || (CLEAR_CACHE_TOKEN && token === CLEAR_CACHE_TOKEN);
+    if (!tokenOk) return res.status(403).json({ error: 'forbidden' });
+    let full = cachedFullBackup;
+    if (!full) {
+      try {
+        if (fs.existsSync(fullBackupPath())) full = JSON.parse(fs.readFileSync(fullBackupPath(), 'utf8'));
+      } catch (e) { /* file assente o non valido */ }
+    }
+    if (!full) return res.status(404).json({ error: 'backup completo non disponibile' });
+    res.json(full);
   });
 
   app.use((req, res, next) => { res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate'); next(); });

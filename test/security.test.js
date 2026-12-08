@@ -5,9 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// Env fittizie: index.js richiede SIMKL_CLIENT_ID all'import.
-process.env.SIMKL_CLIENT_ID = process.env.SIMKL_CLIENT_ID || 'test-id';
-process.env.SIMKL_CLIENT_SECRET = process.env.SIMKL_CLIENT_SECRET || 'test-secret';
+// Chiave fittizia per i test di cifratura token.
 process.env.TOKEN_ENC_KEY = 'chiave-di-test-per-cifratura';
 
 const { serializeToken, deserializeToken, writeFileAtomicSync, ENC_PREFIX } = require('../index.js');
@@ -38,7 +36,7 @@ assert.throws(() => deserializeToken(tampered), 'la manomissione deve essere ril
 ok('deserializeToken rifiuta un token manomesso');
 
 // 5) Scrittura atomica: il file finale esiste e nessun .tmp resta orfano.
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trakthub-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sofatime-'));
 const target = path.join(dir, 'token.json');
 writeFileAtomicSync(target, enc, { mode: 0o600 });
 assert.ok(fs.existsSync(target), 'il file finale deve esistere');

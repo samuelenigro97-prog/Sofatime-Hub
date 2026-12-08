@@ -1,7 +1,7 @@
 {
   "name": "sofa-time-hub",
-  "description": "Sofa Time Hub - Addon Stremio/Nuvio per la tua watchlist Sofa Time (Backup + Live Sync + Scrobbling)",
-  "version": "0.11.0",
+  "description": "Sofa Time Hub - Cataloghi Sofa Time + sync backup Nuvio",
+  "version": "0.12.0",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",

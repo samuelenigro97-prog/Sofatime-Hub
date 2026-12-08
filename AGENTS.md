@@ -6,7 +6,7 @@ Istruzioni per gli agenti AI che lavorano su questo repository. `CLAUDE.md` rima
 
 Addon Stremio/Nuvio (Node.js >= 18, Express + `stremio-addon-sdk`) che importa le watchlist di Sofa Time nei cataloghi Stremio.
 
-- Entry point `index.js`, parser dei backup `sofatimeParser.js`, scrobbler `scrobbler.js`.
+- Entry point `index.js`, parser dei backup `sofatimeParser.js`.
 - Test: `npm test` (controllo sintassi + `test/*.test.js`), eseguiti anche in CI da `.github/workflows/test.yml`.
 - Configurazione solo tramite variabili d'ambiente (`README.md`, `.env.example`): mai scrivere credenziali o token nel codice.
 - Stato dei lavori e prossimi passi: `docs/STATO_LAVORI.md`.

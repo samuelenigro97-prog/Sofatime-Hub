@@ -2,10 +2,6 @@
 // Verifica versione allineata a package.json, risorse, nomi/id dei cataloghi e conversione ID.
 const assert = require('assert');
 
-// Env fittizie per coerenza con gli altri test (index.js le legge all'import).
-process.env.SIMKL_CLIENT_ID = process.env.SIMKL_CLIENT_ID || 'test-id';
-process.env.SIMKL_CLIENT_SECRET = process.env.SIMKL_CLIENT_SECRET || 'test-secret';
-
 const { manifest, idsFromStremioId, stremioIdFromSimkl, isWatchlistFile, isRecentRelease, releaseLabel } = require('../index.js');
 const pkg = require('../package.json');
 
